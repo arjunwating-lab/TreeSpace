@@ -1,0 +1,56 @@
+name: Build iPhone app
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          set -o pipefail
+          PROJECT="$(find "$PWD" -name SpaceMap.xcodeproj -type d | head -1)"
+          if [ -z "$PROJECT" ]; then
+            echo "error: SpaceMap.xcodeproj is missing from the repository" | tee build.log
+            exit 1
+          fi
+          xcodebuild -version
+          xcodebuild build \
+            -project "$PROJECT" \
+            -target SpaceMap \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" | tee build.log
+
+      - name: Show errors
+        if: failure()
+        run: |
+          {
+            echo '### Build errors'
+            echo '```'
+            grep -E "error:" build.log | sort -u | head -50 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Package
+        run: |
+          mkdir Payload
+          cp -R build/Release-iphoneos/SpaceMap.app Payload/
+          zip -qry SpaceMap.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpaceMap-ipa
+          path: SpaceMap.ipa
+          if-no-files-found: error
